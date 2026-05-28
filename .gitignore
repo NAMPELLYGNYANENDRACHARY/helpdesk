@@ -27,6 +27,7 @@ lib64/
 
 # ─── Virtual Environment ──────────────────────────────────────
 venv/
+ven/
 env/
 .env/
 .venv/

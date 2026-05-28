@@ -1,5 +1,5 @@
 import { Component, inject } from '@angular/core';
-import { FormBuilder, Validators, ReactiveFormsModule } from '@angular/forms';
+import { FormBuilder, Validators, ReactiveFormsModule, AbstractControl } from '@angular/forms';
 import { RouterLink, Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { AuthService } from '../../core/services/auth.service';
@@ -19,6 +19,7 @@ export class RegisterComponent {
   private router = inject(Router);
 
   loading = false;
+  registrationErrors: { [key: string]: string[] } = {};
 
   bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-', 'UNKNOWN'];
   roles       = [
@@ -45,23 +46,84 @@ export class RegisterComponent {
   }
 
   submit() {
-    if (this.form.invalid || this.loading) return;
+    // Clear previous errors
+    this.registrationErrors = {};
+
+    if (this.form.invalid || this.loading) {
+      this.toast.error('Please fill in all required fields correctly.');
+      return;
+    }
 
     this.loading = true;
     this.auth.register(this.form.value).subscribe({
       next: (res) => {
-        this.toast.success(res.message);
-        this.router.navigate(['/dashboard']);
+        this.loading = false;
+        this.toast.success(res.message || 'Account created successfully!');
+        setTimeout(() => this.router.navigate(['/dashboard']), 500);
       },
       error: (err) => {
-        const msg = err.error?.message || 'Registration failed. Please try again.';
-        this.toast.error(msg);
         this.loading = false;
+
+        // Handle different error responses
+        if (err.error?.errors) {
+          // Field-specific errors from backend
+          this.registrationErrors = err.error.errors;
+          Object.values(this.registrationErrors).forEach((errors: any) => {
+            if (Array.isArray(errors)) {
+              this.toast.error(errors[0]);
+            } else {
+              this.toast.error(errors);
+            }
+          });
+        } else if (err.error?.message) {
+          this.toast.error(err.error.message);
+        } else if (err.status === 0) {
+          this.toast.error('Cannot reach server. Is Django running on http://localhost:8000?');
+        } else {
+          this.toast.error('Registration failed. Please try again.');
+        }
       }
     });
   }
 
+  // Get error message for a field
+  getFieldError(fieldName: string): string {
+    const control = this.form.get(fieldName);
+    const serverErrors = this.registrationErrors[fieldName];
+
+    if (serverErrors && Array.isArray(serverErrors)) {
+      return serverErrors[0];
+    }
+
+    if (control?.invalid && control?.touched) {
+      if (control?.errors?.['required']) return `${this.fieldLabel(fieldName)} is required.`;
+      if (control?.errors?.['email']) return 'Enter a valid email address.';
+      if (control?.errors?.['minlength']) return `Minimum ${control.errors['minlength'].requiredLength} characters.`;
+      if (control?.errors?.['maxlength']) return `Maximum ${control.errors['maxlength'].requiredLength} characters.`;
+    }
+
+    return '';
+  }
+
+  // Friendly field labels
+  fieldLabel(fieldName: string): string {
+    const labels: { [key: string]: string } = {
+      'first_name': 'First name',
+      'last_name': 'Last name',
+      'email': 'Email',
+      'phone': 'Phone',
+      'password': 'Password',
+      'password2': 'Confirm password',
+    };
+    return labels[fieldName] || fieldName;
+  }
+
   get passwordMismatch() {
     return this.form.hasError('mismatch') && this.form.get('password2')?.touched;
+  }
+
+  hasError(fieldName: string): boolean {
+    const control = this.form.get(fieldName);
+    return (control?.invalid && control?.touched) || !!this.registrationErrors[fieldName];
   }
 }
